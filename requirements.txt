@@ -1,0 +1,11 @@
+# Core (Week 1)
+pytest>=8.0
+
+# Added later as phases need them:
+# openai            # DeepSeek / OpenAI-compatible API client (behavioral runs)
+# numpy
+# pandas
+# matplotlib
+# scikit-learn      # linear state probes (mechanistic phase)
+# torch             # open-weight models (mechanistic phase)
+# transformer-lens  # activation access + patching (mechanistic phase)
