@@ -18,17 +18,17 @@ Conventions
 from __future__ import annotations
 
 import random
-from typing import Dict, List, Optional, Sequence, Tuple
+from collections.abc import Sequence
 
-State = Tuple[Tuple[int, ...], Tuple[int, ...], Tuple[int, ...]]
-Move = Tuple[int, int]
+State = tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]]
+Move = tuple[int, int]
 
 
 def initial_state(n: int, src: int = 0) -> State:
     """All n disks stacked on peg `src`, largest at the bottom."""
     if n < 1:
         raise ValueError("n must be >= 1")
-    pegs: List[Tuple[int, ...]] = [(), (), ()]
+    pegs: list[tuple[int, ...]] = [(), (), ()]
     pegs[src] = tuple(range(n, 0, -1))  # (n, n-1, ..., 1) == bottom..top
     return (pegs[0], pegs[1], pegs[2])
 
@@ -47,9 +47,8 @@ def is_legal_move(state: State, move: Move) -> bool:
     if len(state[src]) == 0:
         return False  # nothing to move
     disk = state[src][-1]
-    if len(state[dst]) > 0 and state[dst][-1] < disk:
-        return False  # cannot place a larger disk on a smaller one
-    return True
+    # cannot place a larger disk on a smaller one
+    return not (len(state[dst]) > 0 and state[dst][-1] < disk)
 
 
 def apply_move(state: State, move: Move) -> State:
@@ -67,9 +66,9 @@ def is_goal(state: State, n: int, dst: int = 2) -> bool:
     return state == goal_state(n, dst)
 
 
-def optimal_solution(n: int, src: int = 0, dst: int = 2) -> List[Move]:
+def optimal_solution(n: int, src: int = 0, dst: int = 2) -> list[Move]:
     """Classic recursive optimal solution: exactly 2**n - 1 moves."""
-    moves: List[Move] = []
+    moves: list[Move] = []
     aux = 3 - src - dst  # the third peg
 
     def solve(k: int, s: int, d: int, a: int) -> None:
@@ -85,7 +84,7 @@ def optimal_solution(n: int, src: int = 0, dst: int = 2) -> List[Move]:
 
 def validate_sequence(
     start: State, moves: Sequence[Move], n: int, dst: int = 2
-) -> Dict[str, object]:
+) -> dict[str, object]:
     """Replay a proposed move sequence against the simulator.
 
     Returns exactly the fields the study's metrics need:
@@ -97,8 +96,8 @@ def validate_sequence(
     - states              : state after each legal move (for state-tracking checks).
     """
     state = start
-    states: List[State] = [state]
-    first_invalid: Optional[int] = None
+    states: list[State] = [state]
+    first_invalid: int | None = None
     for i, mv in enumerate(moves):
         mv = (int(mv[0]), int(mv[1]))
         if not is_legal_move(state, mv):
@@ -116,8 +115,8 @@ def validate_sequence(
 
 
 def random_instance(
-    n: int, rng: Optional[random.Random] = None, randomize_pegs: bool = True
-) -> Tuple[State, int]:
+    n: int, rng: random.Random | None = None, randomize_pegs: bool = True
+) -> tuple[State, int]:
     """Return (start_state, dst) for a solvable instance.
 
     Randomizing the source/target pegs produces non-canonical variants - a cheap
