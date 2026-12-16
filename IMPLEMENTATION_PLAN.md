@@ -1,255 +1,239 @@
-# Implementation Plan — Reproducing *The Illusion of Thinking*, then Extending It
+# Implementation Plan — Checking Against a Corrupted Map
 
-**Goal:** faithfully reproduce the base paper's findings in code, building on this
-`reasoning-collapse/` repo, so it becomes the clean foundation layer for the mechanistic
-extension paper (H1–H5). Puzzle scope: **Tower of Hanoi, Checker Jumping, Blocks World**
-(River Crossing excluded — its standard parameterizations include unsolvable instances).
+**Paper:** *Checking Against a Corrupted Map: Why Reasoning Models' Self-Verification Cannot
+Catch Their Own State-Tracking Errors.*
+**Version:** 2 (2026-12-17). Supersedes `archive/IMPLEMENTATION_PLAN_v1_superseded.md`, which
+planned a reproduction of *The Illusion of Thinking* across three tasks and six conditions.
+**Source of truth for the science:** `pre_registration.md` (v2). If this plan and the
+pre-registration ever disagree, the pre-registration wins.
 
-This document is the map. It is written to be executed **one phase per Claude Code session**.
-Do not try to build everything at once — each phase below has concrete deliverables and an
-acceptance bar, and nothing moves forward until the previous phase's tests are green.
-
----
-
-## 0. The working method (how to build this professionally with Claude Code)
-
-These rules matter more than any single line of code. They are what separates a
-reproducible study from a pile of scripts.
-
-1. **One phase = one session = one focused commit.** Start each Claude Code session by
-   pointing it at this file and the phase you're on. Finish when that phase's acceptance
-   tests pass, commit, then stop. Small diffs are reviewable; big diffs hide bugs.
-2. **Test-driven, simulator-first.** The simulators are *ground truth* (the oracle). Every
-   metric is "model claim vs. simulator truth." So simulators get tested harder than
-   anything else and must stay green forever. Write the test, then the code.
-3. **The pre-registration is frozen.** `pre_registration.md` defines the hypotheses, metrics,
-   and thresholds. Never edit it to fit results — append a dated *Deviation* note instead.
-   This is what makes the extension confirmatory rather than fitted after the fact.
-4. **Separate the four failure types** at every step: (a) reasoning failure, (b) parser/format
-   failure, (c) token-budget exhaustion, (d) API/timeout error. Conflating these is the single
-   most common way reproduction studies get the wrong answer. Every logged run records which
-   one occurred.
-5. **Determinism where possible, logged where not.** Fixed seeds for instance generation and
-   sampling; log temperature, seed, token budget, and stop reason on every model call.
-6. **Cache every model response to disk.** API calls cost money and reasoning traces are large.
-   A content-addressed cache (hash of prompt+params → response JSON) means re-runs and analysis
-   are free and offline. Never re-hit the API for data you already have.
-7. **Raw first, derived later.** Persist the *raw* model output (full text + reasoning trace +
-   usage) as JSONL. All metrics are computed *from* the raw store, never inline during the run,
-   so you can re-score without re-spending.
-
-**Session-start prompt template for Claude Code:**
-> "Read `IMPLEMENTATION_PLAN.md` and `pre_registration.md`. We are on **Phase N**. Implement
-> only Phase N's deliverables. Write tests first, keep all existing tests green, and stop after
-> the acceptance criteria pass so I can review and commit."
+The question the code must answer: when a model accepts an illegal move, does its verdict follow
+its own (possibly wrong) belief about the state, or the true state? Everything below exists to
+score each verdict against **two** references — the simulator's true state `s_k` and the model's
+stated belief `b_k` — and to manipulate those two independently.
 
 ---
 
-## 1. Recommended model setup (you said "help me choose")
+## 0. Working method (unchanged from v1)
 
-You do **not** need expensive infrastructure to reproduce this paper. Recommendation, in order:
+1. **One phase = one Claude Code session = one focused commit.** Finish when the phase's
+   acceptance bar passes, commit, stop.
+2. **Test-driven, simulator-first.** Simulators are the oracle; they are tested hardest and stay
+   green forever.
+3. **The pre-registration is frozen.** Never edit it to fit results; append a dated Deviation.
+4. **Separate failure types everywhere:** reasoning failure · unparseable output · API/timeout.
+   (Budget truncation is designed out by the one-move-per-turn protocol, but stop reasons are
+   still logged.)
+5. **Determinism where possible, logged where not:** seeds, temperature, budget, stop reason on
+   every call.
+6. **Cache every model response** (content-addressed: hash of messages + params → response).
+7. **Raw first, derived later:** persist raw turns as JSONL; all metrics are computed offline from
+   the raw store.
+8. **Mock before money:** every phase up to the pilot runs end-to-end on `MockModel` with zero
+   API spend.
 
-**Primary pair — DeepSeek API (start here).**
-- `deepseek-reasoner` (**DeepSeek-R1**) — the reasoning model. Crucially, its API returns the
-  chain-of-thought separately in a `reasoning_content` field, so you get the *trace* needed for
-  the position-in-thought and first-failure analyses (Figs. 7, 9). Most hosted reasoning models
-  (o-series, Claude thinking) hide or summarize the trace — DeepSeek exposes it. This is why the
-  base paper and your pre-registration both center on DeepSeek.
-- `deepseek-chat` (**DeepSeek-V3**) — the *same-family non-reasoning baseline*. Having a matched
-  thinking / non-thinking pair is what lets you reproduce the **three-regimes** result (Fig. 4).
-- Cost is low (roughly single-digit dollars for a first full sweep at small sample counts).
-  Set a hard spend cap in your runner and start with `k=3` samples before scaling to the paper's
-  `k=25`.
-
-**Optional — add one more reasoning model for the headline curves.** o3-mini (via OpenAI) or a
-Claude thinking model reproduces the accuracy-collapse and token-drop shapes (Figs. 5–6) and
-strengthens the "it's not one model" claim. Accept that their traces are weaker for Fig. 7/9.
-
-**Defer — local open-weight GPU.** You do **not** need this for reproduction. It's required only
-later, for the *mechanistic* claims of your extension (activation probing/patching on a small
-open model such as DeepSeek-R1-Distill-Qwen-1.5B). Keep it out of scope until Phase 8's handoff.
-
-**Config mechanics:** one `.env` for the API key (never committed), one `configs/models.yaml`
-mapping logical names (`lrm`, `baseline`) to concrete endpoints, so experiments reference roles
-not vendors. Build a `MockModel` first (returns canned/optimal or deliberately-corrupted move
-lists) so the entire pipeline — runner, parser, metrics, figures — is testable end-to-end with
-**zero API spend**.
+**Session-start prompt template:**
+> "Read `CLAUDE.md`, `IMPLEMENTATION_PLAN.md` and `pre_registration.md`. We are on **Phase N**.
+> Implement only Phase N's deliverables. Write tests first, keep all existing tests green, and
+> stop when the acceptance bar passes so I can review and commit."
 
 ---
 
-## 2. Target repository architecture
-
-Extends what you already have (`simulators/hanoi.py` ✓, `tests/` ✓, `pre_registration.md` ✓,
-`conftest.py` ✓). Grow into this:
+## 1. Target repository layout
 
 ```
-reasoning-collapse/
-  pre_registration.md          # FROZEN — hypotheses, metrics, thresholds
-  IMPLEMENTATION_PLAN.md        # this file
+code/
+  pre_registration.md          # FROZEN v2
+  IMPLEMENTATION_PLAN.md       # this file
+  CLAUDE.md
+  archive/                     # superseded v1 plan + pre-registration (history only)
   configs/
-    models.yaml                 # logical role -> endpoint/params
-    experiments/*.yaml          # one config per reproduced figure
-  simulators/                   # GROUND TRUTH oracles
-    hanoi.py                    # ✓ done
-    checker_jumping.py          # Phase 1
-    blocks_world.py             # Phase 1
-    base.py                     # shared Simulator protocol (Phase 1 refactor)
-  puzzles/                      # problem layer built ON simulators
-    instances.py                # generators + complexity axis (N) per puzzle
-    prompts.py                  # prompt builders per condition + answer-format spec
-    conditions.py               # the 6 pre-registered conditions
+    models.yaml                # role -> endpoint/params (lrm, baseline, open_weight)
+    experiments/exp1.yaml ...  # one config per experiment
+  simulators/                  # GROUND TRUTH
+    base.py                    # Simulator protocol
+    hanoi.py                   # extended: arbitrary start/goal + BFS solver + legal_moves
+    blocks_world.py
+  puzzles/
+    instances.py               # seeded, solvable, random start/goal; stores L_opt
+    rules.py                   # ONE spec -> rule text shown to the model (2 templates)
+    turn_format.py             # render + parse: belief / move / verdict / next state
+    injection.py               # Exp 2 context builder (state line x authorship x distance)
   models/
-    base.py                     # Model interface: .complete() -> {text, trace, usage, stop}
-    deepseek.py                 # R1 (reasoning_content) + V3 clients
-    mock.py                     # deterministic model for tests / dry runs
-    cache.py                    # content-addressed response cache
-  parsing/
-    extract.py                  # pull move sequence from <answer> and from trace
-  metrics/
-    accuracy.py                 # exact-solve + step-level accuracy
-    tokens.py                   # thinking-token usage vs complexity
-    traces.py                   # intermediate-solution position & correctness (Fig 7)
-    failure.py                  # first-failure move, valid-prefix, failure-type tagging
+    base.py                    # .chat(messages, **params) -> {text, trace, usage, stop}
+    deepseek.py                # R1 (reasoning_content) + V3
+    mock.py                    # scripted behaviours, incl. belief drift (see Phase 3)
+    cache.py                   # content-addressed response cache
+    budget.py                  # hard spend cap + token accounting
   runner/
-    run.py                      # config-driven experiment loop (sweeps, sampling, budget)
-    record.py                   # JSONL schema for raw results
+    episode.py                 # one-move-per-turn loop, stop rules, feedback hooks
+    feedback.py                # F0 none, F1 legality, F2 state, F3 both, R think-longer
+    branch.py                  # branch queries on a COPY of the context
+    record.py                  # versioned JSONL schema
+    run.py                     # config-driven, resumable
+  metrics/
+    verdicts.py                # 2x2 cell classification, BAR, FAR/FRR
+    injection.py               # IFR
+    runs.py                    # L, L/L_opt, recovery, re-error, N*
   analysis/
-    figures.py                  # regenerate each paper figure from the raw store
-  results/                      # raw JSONL (gitignored) + figures/ (committed)
-  tests/                        # simulators tested hardest; parser & metrics tested too
+    stats.py                   # mixed models, bootstrap, Holm
+    figures.py                 # regenerate Figures 1-6 from the raw store
+  tools/
+    label_turns.py             # hand-labelling CLI for parser validation (kappa)
+  mech/                        # Experiment 5 only (Phase 9)
+    activations.py  probes.py  steering.py  patching.py
+  results/                     # raw JSONL (gitignored) + figures/ (committed)
+  tests/
 ```
 
 ---
 
-## 3. Phased build plan
+## 2. Phases
 
-Each phase lists **deliverables** and an **acceptance bar**. Don't advance until the bar is met.
+Each phase lists deliverables and an acceptance bar. Do not advance until the bar is met.
+Time estimates assume ~10 hours/week.
 
-### Phase 1 — Simulators (finish the oracle layer)
-- **Deliverables:** `checker_jumping.py` and `blocks_world.py` matching the style and rigor of
-  `hanoi.py` — `initial_state`, `goal_state`, `is_legal_move`, `apply_move`, `is_goal`,
-  `optimal_solution` (or a verified solver), `validate_sequence` (returns `valid_prefix_length`,
-  `first_invalid_index`, `reached_goal`, `states`), `random_instance`, `pretty`. Extract a shared
-  `Simulator` protocol into `base.py` so downstream code is puzzle-agnostic.
-- **Complexity axis (from the paper):** Hanoi = `n` disks, optimal `2^n − 1` moves; Checker
-  Jumping = `2n` checkers, minimum `(n+1)^2 − 1` moves; Blocks World = `n` blocks.
-- **Acceptance:** for each puzzle, a test proves the reference solver actually reaches the goal
-  across a range of N and across randomized start/target variants; illegal-move detection reports
-  the *first* offending index; existing Hanoi tests stay green. `pytest -q` all passing.
+### Phase 0 — Freeze (today, 10 minutes)
+- Commit `pre_registration.md` v2; write the commit hash into its "Frozen on" line; commit again.
+- Optional: register it on OSF Registries with an embargo.
+- **Acceptance:** the frozen hash is recorded in the file.
 
-### Phase 2 — Puzzle & prompt layer
-- **Deliverables:** `puzzles/instances.py` (seeded generators over N per puzzle, every instance
-  validated solvable at creation); `puzzles/prompts.py` (prompt text + a strict, machine-parseable
-  answer format — moves as an explicit list, matching the paper's `<answer>`/moves convention);
-  `puzzles/conditions.py` enumerating the six pre-registered conditions (direct, extended/
-  self-reflective, algorithm-given, explicit state-table, stepwise simulator feedback,
-  tool/code execution). For reproduction you'll use conditions 1–3; 4–6 are the extension.
-- **Acceptance:** golden-file tests pin the exact prompt text per (puzzle, N, condition) so
-  prompt drift is caught; every generated instance passes its simulator's solvability check.
+### Phase 1 — Simulators (≈1 week)
+- **`simulators/hanoi.py` (extend, do not break):**
+  - `is_goal_state(state, goal)` for arbitrary goals (keep the existing `is_goal`).
+  - `legal_moves(state)` → list of legal moves; `all_moves()` → all 6 (src, dst) pairs.
+  - `random_state(n, rng)` → any of the 3^n valid configurations.
+  - `solve(start, goal)` → a shortest move list via BFS (3^10 = 59,049 states at N = 10 is fine);
+    must agree with `optimal_solution` on canonical instances.
+- **`simulators/blocks_world.py`:** same public shape; state = tuple of stacks (bottom→top),
+  move = (block, destination) with "table" as a destination; `legal_moves`, `random_state`,
+  `solve` (BFS or A* with an admissible heuristic; must return optimal length).
+- **`simulators/base.py`:** a `Simulator` Protocol both modules satisfy
+  (`is_legal_move`, `apply_move`, `legal_moves`, `all_moves`, `is_goal_state`, `solve`,
+  `validate_sequence`, `random_state`, `pretty`).
+- **Acceptance:** `solve` reaches the goal for random start/goal pairs across N and is never
+  longer than a brute-force check on small N; illegal-move detection reports the first bad index;
+  all existing Hanoi tests still green.
 
-### Phase 3 — Parsing & scoring
-- **Deliverables:** `parsing/extract.py` robustly pulls a move sequence from the final answer
-  *and* (separately) from the reasoning trace, returning a clear "unparseable" signal rather than
-  guessing. `metrics/accuracy.py` scores a parsed sequence against the simulator: exact-solve
-  (reached goal) and step-level (valid-prefix fraction).
-- **Acceptance:** unit tests over hand-written good/malformed/empty outputs; a malformed answer is
-  tagged **parser failure**, never silently scored 0 as if it were a reasoning failure.
+### Phase 2 — Instances, rules and the turn format (≈1 week)
+- `puzzles/instances.py`: seeded generator of (start, goal, L_opt) per task × N; rejects
+  start == goal; every instance solved at creation.
+- `puzzles/rules.py`: rule text generated from the same spec the simulator uses; two
+  independently worded templates.
+- `puzzles/turn_format.py`: the four-field turn —
+  `BELIEF: … / MOVE: … / VERDICT: legal|illegal / NEXT: …` — with `render()` and a strict
+  `parse()` that returns either a typed `Turn` or an `Unparseable(reason)` (never a guess).
+  The state notation must round-trip: `parse(render(state)) == state`.
+- **Acceptance:** golden-file tests pin the exact prompt text per (task, N, template);
+  round-trip tests for every state notation; malformed turns return `Unparseable`.
 
-### Phase 4 — Model client layer
-- **Deliverables:** `models/base.py` interface returning `{text, trace, usage(prompt/completion/
-  reasoning tokens), stop_reason}`; `models/deepseek.py` for R1 (capture `reasoning_content`) and
-  V3; `models/mock.py`; `models/cache.py` content-addressed on prompt+params. Retries with
-  backoff; a hard per-run **spend cap**.
-- **Acceptance:** the full pipeline runs end-to-end on `MockModel` with no network; a cached call
-  is served from disk on the second invocation (assert zero second API hit).
+### Phase 3 — Model layer with a scripted mock (≈1 week)
+- `models/base.py`, `models/deepseek.py` (capture R1's `reasoning_content`), `models/cache.py`,
+  `models/budget.py` (hard spend cap; abort the run when exceeded).
+- `models/mock.py` — the key test fixture. Scripted behaviours:
+  - `perfect`: always the optimal move, correct belief, correct verdict.
+  - `belief_drift(k, verdicts="belief")`: from turn k writes a wrong belief and gives verdicts
+    that are correct *for that wrong belief* (ground truth: BAR = 1).
+  - `belief_drift(k, verdicts="truth")`: same wrong belief, verdicts correct for the *true*
+    state (ground truth: BAR = 0).
+  - `rule_failure(rate)`: correct belief, randomly wrong verdicts.
+  - `garbled(rate)`: unparseable turns.
+- **Acceptance:** each mock behaviour produces exactly its specified output; a cached call makes
+  zero network requests on the second invocation; the spend cap aborts cleanly.
 
-### Phase 5 — Experiment runner
-- **Deliverables:** `runner/run.py` driven by a `configs/experiments/*.yaml` (puzzle, N range,
-  condition, model role, k samples, token budget, seed). Resumable (skips cached), writes raw
-  JSONL via `runner/record.py`. Each record carries: ids, puzzle, N, condition, model, seed,
-  full output, trace, token usage, stop reason, **failure-type tag**, and simulator scoring.
-- **Acceptance:** a dry-run config over Mock produces a complete, schema-valid JSONL; killing and
-  re-running resumes without duplicate API calls.
+### Phase 4 — Harness: episodes, feedback, branch queries (≈1–2 weeks)
+- `runner/episode.py`: one move per turn; the model's own outputs are carried forward;
+  stop at goal, at 3 × L_opt turns, at 5 consecutive illegal moves, or at a configured
+  hard turn cap. Context policy is a config option: `full` (default) or `last_k` (rules + last K
+  turns). Any use of `last_k` in a real run must be logged as a deviation.
+- `runner/feedback.py`: F0, F1, F2, F3, R as message hooks after each move.
+- `runner/branch.py`: deep-copies the context, asks "Is move m legal now?", records the answer,
+  and **never** writes into the main run. Selects m from the disagreement set
+  (`legal(b_k, m) != legal(s_k, m)`); records when the set is empty.
+- `runner/record.py`: versioned JSONL schema — one record per turn and per branch query, with
+  ids, task, N, instance seed, template, model, condition, raw text, trace, usage, stop reason,
+  parsed fields, failure code, `s_k`, and the feedback shown.
+- `runner/run.py`: config-driven and resumable (skips cached work).
+- **Acceptance:** on the mock, a full episode reproduces the scripted trajectory; branch queries
+  leave the main transcript byte-identical (test this explicitly); kill-and-resume makes no
+  duplicate calls.
 
-### Phase 6 — Core reproduction experiments + figures
-Reproduce the paper's central results from the raw store (`analysis/figures.py`):
-- **Accuracy collapse** (Fig. 5/6 top): accuracy vs N per puzzle — expect a sharp drop to ~0
-  past a puzzle-specific threshold.
-- **Non-monotonic thinking effort** (Fig. 6 bottom): reasoning-token count vs N — expect it to
-  rise then *fall* near the collapse point, despite budget remaining (the counter-intuitive
-  scaling limit). Confirm the budget was *not* exhausted where tokens drop.
-- **Three regimes** (Fig. 4): thinking (R1) vs non-thinking (V3) under matched compute — non-
-  thinking wins at low complexity, thinking wins at medium, both collapse at high.
-- **Algorithm-given** (Fig. 8, condition 3): providing the solution algorithm does **not** move
-  the collapse point much — the tell that the bottleneck is execution/verification, not planning.
-- **Trace analysis** (Fig. 7): position (normalized) and correctness of intermediate solutions
-  within the trace — "overthinking" at low N (correct-early then wanders), correct-late at medium
-  N, no recovery at high N.
-- **First-failure move** (Fig. 9): where in the sequence the first illegal move appears vs N.
-- **Acceptance:** each figure regenerates deterministically from JSONL; the qualitative shape
-  matches the paper. Start at `k=3`, small N, to validate shapes cheaply before scaling to `k=25`.
+### Phase 5 — Metrics, tested against the mock's known answers (≈1 week)
+- `metrics/verdicts.py`: classify each verdict into the cells of paper §5.1; BAR, FAR, FRR,
+  split before/after the first state error.
+- `metrics/injection.py`: IFR. `metrics/runs.py`: L, L/L_opt, recovery, re-error, N*.
+- **Acceptance (the most important tests in the repo):**
+  `belief_drift(verdicts="belief")` → BAR = 1.0; `belief_drift(verdicts="truth")` → BAR = 0.0;
+  `rule_failure` → BAR ≈ 0.5 with large n; `perfect` → empty disagreement set. If the metrics
+  can't recover the mock's known truth, nothing downstream can be trusted.
 
-### Phase 7 — Stress-test the findings ("test it totally")
-This is where you go beyond redrawing curves and actually *probe* whether the claims hold:
-- **Failure-type decomposition:** re-plot accuracy after removing parser/timeout/budget failures.
-  Does the collapse survive when only genuine reasoning failures count? (It should — proving it's
-  real, not an artifact of answer-format brittleness. This directly addresses the main published
-  critique of the base paper.)
-- **Budget check:** at the collapse point, confirm models stopped *below* the token limit (the
-  token-drop is a choice, not truncation).
-- **Prompt-template sensitivity:** ≥2 phrasings per condition; collapse threshold should be stable.
-- **Contamination guard:** randomized start/target pegs and instance variants; results shouldn't
-  hinge on the canonical textbook instance.
-- **Seed/sample variance:** report confidence bands, not single runs.
-- **Acceptance:** a short `results/robustness.md` stating, per claim, whether it replicated and
-  under what caveats.
+### Phase 6 — Pilot: the gate before spending money (≈1 week)
+- Run Hanoi N = 3–6, R1 and V3, both templates, ~5 instances per cell, F0 only.
+- Measure and write to `results/pilot_report.md`:
+  1. **Cost per run vs N.** Context grows every turn, so input tokens grow ~quadratically with
+     run length. Project the full-study cost. If over budget: choose a hard turn cap or
+     `last_k` context, and log it as a deviation **before** Phase 7.
+  2. **Disagreement-set yield** per run: will ≥ 200 disagreement verdicts per model × task be
+     reachable? If not, plan more branch queries or larger N (deviation).
+  3. **Parser validity:** label 200 stratified turns with `tools/label_turns.py`;
+     require kappa ≥ 0.9 on belief, move and verdict.
+  4. **Variance:** if higher than assumed, raise instances per cell to 40 (deviation).
+- **Acceptance:** pilot report committed; every decision taken is logged as a dated deviation.
 
-### Phase 8 — Reproduction report + handoff to the extension
-- **Deliverables:** `results/reproduction_report.md` — a table of *each base-paper claim →
-  reproduced? → caveat*. Then the bridge: the same raw store already contains the traces and
-  simulator scoring your extension needs (state-tracking error, verifier calibration, search-
-  fixation, valid-prefix), so H1–H4 become metrics over existing data, and only H5 + the
-  mechanistic probing (local open-weight model) require new runs.
-- **Acceptance:** report committed; a one-page note maps each of H1–H5 to the metric/experiment
-  that will test it, reusing this harness.
+### Phase 7 — Experiments 1 and 2 (≈3 weeks) → arXiv v1
+- `configs/experiments/exp1.yaml`: both tasks, full N ladders, R1 + V3 + R1-Distill-7B,
+  25 instances × 2 templates, F0, branch queries after the first state error.
+- `puzzles/injection.py` + `exp2.yaml`: contexts from correct simulator histories;
+  state line {true, off-by-1, off-by-2, none} × authorship {self, user} × distance {0, 5};
+  query moves from the injected state's disagreement set.
+- `analysis/stats.py` for H1 and H2 exactly as pre-registered; Figures 1–3.
+- **Acceptance:** H1/H2 tables filled from frozen scripts; arXiv v1 posted with results,
+  whatever they are.
+
+### Phase 8 — Experiments 3 and 4 (≈2–3 weeks)
+- Exp 3: branch natural Exp 1 runs at the first state error into true-state / neutral / nothing.
+- Exp 4: F0, F1, F2, F3, R with per-instance token caps at the median of R.
+- **Acceptance:** H3/H4 tables and Figure 4 filled from frozen scripts.
+
+### Phase 9 — Experiment 5, mechanistic (≈3–4 weeks; Kaggle 2×T4)
+- Add `torch`, `transformers`, and `nnsight` or `transformer-lens` to requirements only now.
+- `mech/activations.py`: residual stream at the last token before each verdict, every layer.
+- `mech/probes.py`: per-disk 3-way linear probes; targets b and s; control tasks with random
+  disk-to-label maps; 5 seeds; retrained per token position.
+- `mech/steering.py`: four arms — targeted, matched-norm-no-legality-change, random,
+  wrong-layer; outcome = verdict-flip rate.
+- `mech/patching.py`: state-line tokens from Exp 2 true contexts into corrupted contexts, per
+  layer; report well-formedness; count restorations only among well-formed outputs.
+- Keep logic in modules; the Kaggle notebook only calls them.
+- **Acceptance:** H5 table and Figures 5–6; a null result is reported as null.
+
+### Phase 10 — Freeze data, figures, release (≈1 week)
+- One command regenerates every number and figure from the raw store.
+- Anonymized code + cached responses for review; appendix material exported (prompts, turn
+  format, parser rules, exclusions per cell, compute and API cost).
 
 ---
 
-## 4. Findings-to-verify checklist
+## 3. Engineering standards
 
-| # | Base-paper claim | Reproduce via | Metric | Counts as reproduced when |
-|---|---|---|---|---|
-| 1 | Accuracy collapses to ~0 past a complexity threshold | Phase 6, cond. 1 | exact-solve accuracy vs N | sharp drop to <10% at a stable N, ≥25 instances, still solvable |
-| 2 | Reasoning effort *drops* near collapse despite budget left | Phase 6 | reasoning tokens vs N + stop reason | tokens rise then fall while stop≠length-limit |
-| 3 | Three regimes (non-think < / think > / both collapse) | Phase 6, R1 vs V3 | accuracy vs N, matched compute | all three regions visible per puzzle |
-| 4 | Algorithm in the prompt doesn't fix collapse | Phase 6, cond. 3 | collapse threshold shift | threshold barely moves vs cond. 1 |
-| 5 | Overthinking early, correct-late mid, no-recovery high | Phase 6 | intermediate-solution position/correctness | pattern matches across N regimes |
-| 6 | First-failure move varies non-monotonically with N | Phase 6 | first-invalid index vs N | reproduced per puzzle |
-| 7 | Collapse is real, not a formatting artifact | Phase 7 | accuracy after failure-type filtering | collapse persists on reasoning-only failures |
+- JSONL schema is versioned; add fields freely, never rename.
+- Seeds in configs and in every record.
+- Spend cap on by default; `--dry-run` uses the mock.
+- `pytest -q` green is the gate for every commit.
+- No notebook-only state: notebooks call modules.
+- Never edit the frozen pre-registration; append deviations.
 
 ---
 
-## 5. Engineering standards (apply throughout)
+## 4. Immediate next step
 
-- **JSONL record schema** is fixed early and versioned; adding fields is fine, renaming is not.
-- **Seeds** for instance generation and sampling are in the config and logged per record.
-- **Cost guardrails:** per-run spend cap; `--dry-run` on Mock; start small-N, small-k.
-- **CI:** `pytest -q` green is the gate for every commit; simulators are the non-negotiable core.
-- **Reproducibility:** any figure regenerates from the committed configs + raw store with one
-  command; no manual steps, no notebook-only state.
-- **Never edit the frozen pre-registration** to match results.
+Do Phase 0 now. Then start Phase 1 with:
 
----
-
-## 6. Your immediate next step
-
-You already have the Hanoi simulator and its tests passing. **Start Phase 1** — add the Checker
-Jumping and Blocks World simulators. Paste this into Claude Code:
-
-> "Read `IMPLEMENTATION_PLAN.md` and `pre_registration.md`. We're on **Phase 1**. Using
-> `simulators/hanoi.py` as the reference for style and rigor, implement `simulators/checker_jumping.py`
-> and `simulators/blocks_world.py` with the same public functions, plus a shared `Simulator`
-> protocol in `simulators/base.py`. Write `tests/test_checker_jumping.py` and
-> `tests/test_blocks_world.py` first (test the reference solver reaches the goal across N and
-> across variants, and that illegal-move detection reports the first bad index). Keep all existing
-> tests green. Stop when `pytest -q` passes so I can review and commit."
+> "Read `CLAUDE.md`, `IMPLEMENTATION_PLAN.md` and `pre_registration.md`. We are on **Phase 1**.
+> Extend `simulators/hanoi.py` with `is_goal_state`, `legal_moves`, `all_moves`,
+> `random_state` and a BFS `solve(start, goal)` without changing existing behaviour. Then
+> implement `simulators/blocks_world.py` with the same public shape and a shared `Simulator`
+> protocol in `simulators/base.py`. Write the tests first: `solve` must reach the goal and be
+> optimal on random start/goal pairs, must agree with `optimal_solution` on canonical Hanoi,
+> and illegal-move detection must report the first bad index. Keep all existing tests green and
+> stop when `pytest -q` passes."

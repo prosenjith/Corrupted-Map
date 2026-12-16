@@ -4,16 +4,17 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Code for *Mechanistic Explanation of Reasoning Collapse in Large Reasoning Models* — a
-reproduction of "The Illusion of Thinking" (compositional planning puzzles: Tower of Hanoi,
-Checker Jumping, Blocks World), extended with a mechanistic study of *why* LRMs collapse
-(state-tracking failure, verification miscalibration, search fixation). River Crossing is
-excluded from scope — its standard parameterizations include unsolvable instances.
+Code for *Checking Against a Corrupted Map: Why Reasoning Models' Self-Verification Cannot
+Catch Their Own State-Tracking Errors*. The study asks: when a reasoning model accepts an illegal
+move, does its verdict follow its own (possibly wrong) stated belief about the puzzle state, or
+the true state? Tasks: Tower of Hanoi (random start and goal states) and Blocks World, run one
+move per turn. Checker Jumping and River Crossing are out of scope.
 
-Read `IMPLEMENTATION_PLAN.md` (the phased build plan and target architecture) and
-`pre_registration.md` (frozen hypotheses/metrics/thresholds) before making non-trivial changes.
-The plan is meant to be executed **one phase per session** — check which phase is current before
-building ahead of it.
+Read `IMPLEMENTATION_PLAN.md` (v2: phased build plan and target layout) and
+`pre_registration.md` (v2: frozen hypotheses H1–H5, metrics, tests) before making non-trivial
+changes. The plan is executed **one phase per session** — check which phase is current before
+building ahead of it. `archive/` holds the superseded v1 plan and pre-registration for history
+only; never build from them.
 
 ## Commands
 
@@ -44,30 +45,28 @@ claims) is "model claim vs. simulator truth," so simulator code is held to a muc
 bar than the rest of the codebase and must stay green forever — never weaken a simulator test to
 make something else pass.
 
-`simulators/hanoi.py` is the reference implementation for style and rigor; future puzzle
-simulators (`checker_jumping.py`, `blocks_world.py`) should match its shape and will share an
-extracted `Simulator` protocol (`simulators/base.py`, planned Phase 1):
+`simulators/hanoi.py` is the reference implementation for style and rigor.
+`blocks_world.py` matches its shape, and both satisfy a shared `Simulator` protocol
+(`simulators/base.py`, Phase 1):
 
-- `initial_state` / `goal_state` — construct start/goal configurations
 - `is_legal_move` / `apply_move` — single-move legality and transition (apply raises on illegal)
-- `is_goal` — goal test
-- `optimal_solution` — reference solver (or verified solver for puzzles without a closed form)
-- `validate_sequence` — replays a proposed move list against the simulator and returns
-  `valid_prefix_length`, `first_invalid_index` (the *first* offending index, not just
-  pass/fail), `reached_goal`, `final_state`, `states` — this is the core primitive every
-  downstream metric (state-tracking error, valid-prefix length, first-failure move) is built on
-- `random_instance` — seeded, solvable-by-construction instance generation, with randomized
-  src/dst pegs as a contamination guard against canonical textbook instances
-- `pretty` — human-readable rendering for debugging traces
+- `legal_moves` / `all_moves` — needed to compute the *disagreement set*: moves whose legality
+  under the model's stated belief differs from their legality under the true state
+- `is_goal_state(state, goal)` — goal test for arbitrary goals
+- `solve(start, goal)` — shortest solution by BFS/A*, used for solvability and L_opt
+- `validate_sequence` — replays moves; returns `valid_prefix_length`, `first_invalid_index`
+  (the *first* offending index), `reached_goal`, `final_state`, `states`
+- `random_state` — seeded random configurations (contamination guard)
+- `pretty` — human-readable rendering
 
-The eventual full pipeline (see `IMPLEMENTATION_PLAN.md` §2 for the target tree) layers on top
-of the simulators in this order: `puzzles/` (instance generation + prompts + the six
-pre-registered conditions) → `models/` (a `.complete() -> {text, trace, usage, stop}` client
-interface, with a `MockModel` so the whole pipeline is testable with zero API spend) →
-`parsing/` (extract a move sequence from an answer/trace, tagging unparseable output rather than
-guessing) → `metrics/` (accuracy, tokens, trace position/correctness, failure typing) →
-`runner/` (config-driven experiment loop, JSONL output) → `analysis/` (regenerate each figure
-from the raw JSONL store).
+Every verdict the model gives is scored against **two** references: the true state `s_k`
+(simulator applied to the model's own moves) and the model's stated belief `b_k`. The pipeline
+(see `IMPLEMENTATION_PLAN.md` §1): `puzzles/` (instances, rule text, the four-field turn format,
+Exp 2 injection contexts) → `models/` (client interface, cache, spend cap, and a scripted
+`MockModel` whose belief-drift behaviours have known BAR values) → `runner/` (one-move-per-turn
+episodes, feedback conditions F0–F3 and R, branch queries on a *copy* of the context) →
+`metrics/` (verdict cells, BAR, FAR/FRR, IFR, run outcomes) → `analysis/` → `mech/`
+(Experiment 5 only).
 
 ## Working conventions specific to this repo
 
@@ -76,16 +75,21 @@ from the raw JSONL store).
   rather than fitted after the fact.
 - **Test-driven, simulator-first.** Write the test before the implementation, especially for
   simulators and scoring/parsing code.
-- **Separate the four failure types everywhere:** (a) reasoning failure, (b) parser/format
-  failure, (c) token-budget exhaustion, (d) API/timeout error. Never let a parser failure get
+- **Separate failure types everywhere:** (a) reasoning failure, (b) unparseable output,
+  (c) API/timeout error (and log stop reasons, even though the one-move-per-turn protocol
+  designs out budget truncation). Never let a parser failure get
   silently scored as a reasoning failure (score 0) — conflating these is called out in the plan
   as the most common way reproduction studies get the wrong answer.
 - **Raw first, derived later.** Once the runner/raw-store layer exists, persist raw model output
-  (full text + reasoning trace + usage) as JSONL; compute all metrics from that store, never
+  (full text + reasoning trace + usage + parsed turn fields) as JSONL; compute all metrics from that store, never
   inline during the run, so re-scoring never requires re-spending API budget.
 - **Determinism where possible, logged where not.** Fixed seeds for instance generation and
   sampling; log temperature, seed, token budget, and stop reason on every model call once the
   model layer exists.
+- **Branch queries must never touch the main transcript.** They run on a deep copy of the
+  context; a test asserts the main run is byte-identical with and without them.
+- **Metrics must recover the mock's known truth** (e.g. scripted belief drift with
+  belief-consistent verdicts → BAR = 1.0) before any real run is trusted.
 - One phase from `IMPLEMENTATION_PLAN.md` = one focused session/commit. Don't build ahead of the
   current phase's deliverables; stop once that phase's acceptance bar (stated per-phase in the
   plan) is met so it can be reviewed.
