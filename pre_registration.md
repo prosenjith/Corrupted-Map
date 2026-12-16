@@ -2,7 +2,7 @@
 ## Why Reasoning Models' Self-Verification Cannot Catch Their Own State-Tracking Errors
 
 **Version:** 2
-**Frozen on:** 2026-12-17 — commit this file before any model call, and record the commit hash here: `________`
+**Frozen on:** 2026-12-17 — commit this file before any model call, and record the commit hash here: `e254a0b`
 **Supersedes:** v1 (`archive/pre_registration_v1_superseded.md`). v1 was never used to collect
 data. The topic was narrowed on 2026-12-17 after a literature check found that the original H1
 (state is lost before collapse) was already shown by Pereira & Zuidema (2026, arXiv:2608.07077).
