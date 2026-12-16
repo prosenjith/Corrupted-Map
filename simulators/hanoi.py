@@ -20,6 +20,8 @@ from __future__ import annotations
 import random
 from collections.abc import Sequence
 
+from simulators.base import bfs_solve
+
 State = tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]]
 Move = tuple[int, int]
 
@@ -129,6 +131,44 @@ def random_instance(
     else:
         src, dst = 0, 2
     return initial_state(n, src), dst
+
+
+def all_moves() -> list[Move]:
+    """All 6 (src, dst) peg pairs, independent of state."""
+    return [(s, d) for s in range(3) for d in range(3) if s != d]
+
+
+def legal_moves(state: State) -> list[Move]:
+    """Legal moves from `state`, in the fixed order `all_moves()` defines."""
+    return [m for m in all_moves() if is_legal_move(state, m)]
+
+
+def is_goal_state(state: State, goal: State) -> bool:
+    """Goal test for an arbitrary target state (not just a canonical pile)."""
+    return state == goal
+
+
+def random_state(n: int, rng: random.Random | None = None) -> State:
+    """A uniformly random one of the 3**n valid n-disk configurations.
+
+    Each disk is assigned an independent random peg; sorting each peg
+    descending (largest disk first, i.e. at the bottom) is always a legal
+    stacking, and the peg assignment uniquely determines it - a bijection
+    with the 3**n configurations.
+    """
+    rng = rng or random.Random()
+    pegs: list[list[int]] = [[], [], []]
+    for disk in range(1, n + 1):
+        pegs[rng.randrange(3)].append(disk)
+    for peg in pegs:
+        peg.sort(reverse=True)
+    return (tuple(pegs[0]), tuple(pegs[1]), tuple(pegs[2]))
+
+
+def solve(start: State, goal: State) -> list[Move]:
+    """Shortest move list from `start` to `goal` (the full state graph is
+    connected, so this always succeeds for valid states)."""
+    return bfs_solve(start, goal, legal_moves, apply_move)
 
 
 def pretty(state: State) -> str:
