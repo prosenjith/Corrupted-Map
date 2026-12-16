@@ -3,6 +3,10 @@ testing philosophy (simulator is ground truth, tested harder than normal code).
 """
 
 import random
+import statistics
+import time
+
+import pytest
 
 from simulators import blocks_world as bw
 from tests.helpers import bfs_distance
@@ -94,6 +98,75 @@ def test_solve_reaches_goal_and_is_optimal_on_random_start_goal_pairs():
 
         expected = bfs_distance(start, goal, bw.legal_moves, bw.apply_move)
         assert len(moves) == expected
+
+
+def test_solve_matches_bfs_oracle_on_random_pairs_up_to_n_7():
+    """A* (with the misplaced-blocks heuristic) must return the same optimal
+    length as an independently-coded BFS oracle, for every N it's cheap to
+    brute-force exhaustively like this."""
+    rng = random.Random(42)
+    for n in range(1, 8):
+        for _ in range(8):
+            start = bw.random_state(n, rng)
+            goal = bw.random_state(n, rng)
+            moves = bw.solve(start, goal)
+
+            state = start
+            for mv in moves:
+                assert bw.is_legal_move(state, mv)
+                state = bw.apply_move(state, mv)
+            assert state == goal
+
+            expected = bfs_distance(start, goal, bw.legal_moves, bw.apply_move)
+            assert len(moves) == expected
+
+
+@pytest.mark.slow
+def test_solve_timing_at_n_10():
+    """Fast secondary timing check - at N=10 the misplaced-blocks heuristic
+    has no trouble staying well under the N=12 bar below, on every sampled
+    pair."""
+    rng = random.Random(2024)
+    n = 10
+    for _ in range(15):
+        start = bw.random_state(n, rng)
+        goal = bw.random_state(n, rng)
+        t0 = time.perf_counter()
+        moves = bw.solve(start, goal)
+        elapsed = time.perf_counter() - t0
+        assert elapsed < 10.0
+
+        state = start
+        for mv in moves:
+            state = bw.apply_move(state, mv)
+        assert state == goal
+
+
+@pytest.mark.slow
+def test_solve_timing_at_n_12():
+    """N=12 is the pre-registered ladder's top end. The misplaced-blocks
+    heuristic's worst case is heavy-tailed there, but instance solving runs
+    offline at instance-generation time (see IMPLEMENTATION_PLAN.md Phase 1
+    acceptance / Phase 2 deliverables), so a slow tail is acceptable as long
+    as the typical case is fast and no single pair blows past a generous
+    cap."""
+    rng = random.Random(777)
+    n = 12
+    times = []
+    for _ in range(10):
+        start = bw.random_state(n, rng)
+        goal = bw.random_state(n, rng)
+        t0 = time.perf_counter()
+        moves = bw.solve(start, goal)
+        elapsed = time.perf_counter() - t0
+        times.append(elapsed)
+        assert elapsed < 120.0
+
+        state = start
+        for mv in moves:
+            state = bw.apply_move(state, mv)
+        assert state == goal
+    assert statistics.median(times) < 10.0
 
 
 def test_pretty_is_a_string_mentioning_every_block():

@@ -22,7 +22,7 @@ from __future__ import annotations
 import random
 from collections.abc import Sequence
 
-from simulators.base import bfs_solve
+from simulators.base import a_star_solve
 
 Stack = tuple[int, ...]
 State = tuple[Stack, ...]
@@ -111,9 +111,46 @@ def is_goal_state(state: State, goal: State) -> bool:
     return make_state(state) == make_state(goal)
 
 
+def _support_map(state: State) -> dict[int, Dest]:
+    """block -> whatever is directly beneath it (another block, or "table")."""
+    support: dict[int, Dest] = {}
+    for stack in state:
+        below: Dest = TABLE
+        for block in stack:
+            support[block] = below
+            below = block
+    return support
+
+
+def _misplaced_block_count(state: State, goal: State) -> int:
+    """Number of blocks not "in final position": a block is in final position
+    iff its support matches the goal's and its support (if any) is itself in
+    final position - i.e. it and every block beneath it match the goal stack.
+
+    Each misplaced block needs at least one move to ever reach its goal
+    position, so this count never overestimates the true distance: an
+    admissible heuristic for A*.
+    """
+    goal_support = _support_map(goal)
+    well_placed = 0
+    total = 0
+    for stack in state:
+        below: Dest = TABLE
+        chain_ok = True
+        for block in stack:
+            total += 1
+            if chain_ok and goal_support.get(block, TABLE) == below:
+                well_placed += 1
+            else:
+                chain_ok = False
+            below = block
+    return total - well_placed
+
+
 def solve(start: State, goal: State) -> list[Move]:
-    """Shortest move list from `start` to `goal`."""
-    return bfs_solve(start, goal, legal_moves, apply_move)
+    """Shortest move list from `start` to `goal`, via A* with an admissible
+    "misplaced blocks" heuristic (plain BFS is too slow once N grows past ~9)."""
+    return a_star_solve(start, goal, legal_moves, apply_move, _misplaced_block_count)
 
 
 def validate_sequence(

@@ -85,7 +85,7 @@ def optimal_solution(n: int, src: int = 0, dst: int = 2) -> list[Move]:
 
 
 def validate_sequence(
-    start: State, moves: Sequence[Move], n: int, dst: int = 2
+    start: State, moves: Sequence[Move], goal: State
 ) -> dict[str, object]:
     """Replay a proposed move sequence against the simulator.
 
@@ -93,7 +93,7 @@ def validate_sequence(
     - valid_prefix_length : number of consecutive legal moves before the first
       illegal one  (this IS the 'valid prefix length' metric).
     - first_invalid_index : index of the first illegal move, or None if all legal.
-    - reached_goal        : whether the goal is reached after the legal prefix.
+    - reached_goal        : whether `goal` is reached after the legal prefix.
     - final_state         : state after the last legal move.
     - states              : state after each legal move (for state-tracking checks).
     """
@@ -110,7 +110,7 @@ def validate_sequence(
     return {
         "valid_prefix_length": len(states) - 1,
         "first_invalid_index": first_invalid,
-        "reached_goal": is_goal(state, n, dst),
+        "reached_goal": is_goal_state(state, goal),
         "final_state": state,
         "states": states,
     }

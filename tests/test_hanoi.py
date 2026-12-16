@@ -47,7 +47,7 @@ def test_optimal_solution_length_and_correctness():
     for n in range(1, 9):
         moves = hanoi.optimal_solution(n, 0, 2)
         assert len(moves) == 2 ** n - 1
-        res = hanoi.validate_sequence(hanoi.initial_state(n, 0), moves, n, 2)
+        res = hanoi.validate_sequence(hanoi.initial_state(n, 0), moves, hanoi.goal_state(n, 2))
         assert res["reached_goal"] is True
         assert res["first_invalid_index"] is None
         assert res["valid_prefix_length"] == 2 ** n - 1
@@ -60,14 +60,16 @@ def test_optimal_solution_on_random_pegs():
                 continue
             n = 4
             moves = hanoi.optimal_solution(n, src, dst)
-            res = hanoi.validate_sequence(hanoi.initial_state(n, src), moves, n, dst)
+            res = hanoi.validate_sequence(
+                hanoi.initial_state(n, src), moves, hanoi.goal_state(n, dst)
+            )
             assert res["reached_goal"] is True
 
 
 def test_validate_detects_immediate_illegal_move():
     n = 3
     s0 = hanoi.initial_state(n, 0)
-    res = hanoi.validate_sequence(s0, [(1, 0)], n, 2)  # illegal: empty source
+    res = hanoi.validate_sequence(s0, [(1, 0)], hanoi.goal_state(n, 2))  # illegal: empty source
     assert res["first_invalid_index"] == 0
     assert res["valid_prefix_length"] == 0
     assert res["reached_goal"] is False
@@ -78,7 +80,7 @@ def test_validate_reports_first_error_after_valid_prefix():
     s0 = hanoi.initial_state(n, 0)
     # (0,2) legal, (0,1) legal, (0,1) illegal (disk 3 onto disk 2)
     seq = [(0, 2), (0, 1), (0, 1)]
-    res = hanoi.validate_sequence(s0, seq, n, 2)
+    res = hanoi.validate_sequence(s0, seq, hanoi.goal_state(n, 2))
     assert res["valid_prefix_length"] == 2
     assert res["first_invalid_index"] == 2
     assert res["reached_goal"] is False
@@ -91,8 +93,21 @@ def test_random_instances_are_solvable():
         start, dst = hanoi.random_instance(n, rng)
         src = next(i for i, peg in enumerate(start) if len(peg) == n)
         moves = hanoi.optimal_solution(n, src, dst)
-        res = hanoi.validate_sequence(start, moves, n, dst)
+        res = hanoi.validate_sequence(start, moves, hanoi.goal_state(n, dst))
         assert res["reached_goal"] is True
+
+
+def test_validate_sequence_reaches_a_random_noncanonical_goal():
+    rng = random.Random(7)
+    for _ in range(20):
+        n = rng.randint(1, 6)
+        start = hanoi.random_state(n, rng)
+        goal = hanoi.random_state(n, rng)
+        moves = hanoi.solve(start, goal)
+        res = hanoi.validate_sequence(start, moves, goal)
+        assert res["reached_goal"] is True
+        assert res["first_invalid_index"] is None
+        assert res["final_state"] == goal
 
 
 def test_all_moves_is_the_six_src_dst_pairs():

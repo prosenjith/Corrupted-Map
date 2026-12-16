@@ -113,11 +113,17 @@ Time estimates assume ~10 hours/week.
   `validate_sequence`, `random_state`, `pretty`).
 - **Acceptance:** `solve` reaches the goal for random start/goal pairs across N and is never
   longer than a brute-force check on small N; illegal-move detection reports the first bad index;
-  all existing Hanoi tests still green.
+  all existing Hanoi tests still green. Blocks World A* is optimal (matches BFS up to n = 7);
+  solve times at n = 12 have a median under 10 s, and the tail is acceptable because solving is
+  offline.
 
 ### Phase 2 — Instances, rules and the turn format (≈1 week)
 - `puzzles/instances.py`: seeded generator of (start, goal, L_opt) per task × N; rejects
-  start == goal; every instance solved at creation.
+  start == goal; every instance solved at creation. The instance generator must never reject or
+  resample an instance because it is slow to solve; doing so would bias the instance set toward
+  easy puzzles. Use a per-instance solve cap of 10 minutes. Record solve time per instance, and
+  report how many hit the cap, per task × N. Any instance that hits the cap is excluded and
+  counted, and the count goes in the paper.
 - `puzzles/rules.py`: rule text generated from the same spec the simulator uses; two
   independently worded templates.
 - `puzzles/turn_format.py`: the four-field turn —
