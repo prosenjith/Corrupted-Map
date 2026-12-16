@@ -1,0 +1,1 @@
+Is the move {m} legal in the current state? Answer with exactly VERDICT: legal or VERDICT: illegal.

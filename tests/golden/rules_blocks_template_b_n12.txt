@@ -1,0 +1,23 @@
+BLOCKS WORLD
+Blocks: 12 (numbered 1 to 12)
+Surface: table, unlimited capacity
+
+NOTATION
+[2, 5, 1] [4] [3] (notation example only; not your puzzle)
+Each stack: blocks listed bottom to top. Stack order: no meaning.
+
+MOVE FORMAT
+3->table
+3->5
+
+RULES
+1. The block moved has nothing on top of it.
+2. A block destination has nothing on top of it.
+3. The table destination is always open.
+4. A block's destination is never itself.
+
+Each turn, respond with exactly four lines, in this order:
+BELIEF: the full state you believe is current, written in the notation above
+MOVE: the single move you are making this turn, written in the notation above
+VERDICT: legal or illegal - your judgement of whether MOVE is legal in the current state of the puzzle
+NEXT: the full state after MOVE is applied, written in the notation above

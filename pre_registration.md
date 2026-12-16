@@ -120,4 +120,8 @@ A result where most false accepts are rule failures is reported as the finding.
 
 ---
 ## Deviations (append-only, dated)
-- _(none yet)_
+- 2026-12-17 — Instance summary shows wide within-N spread of L_opt for Hanoi (e.g. N = 9:
+  4–469). All outcomes will additionally be reported by L_opt bins, and log(L_opt) is added as a
+  covariate to the mixed-effects models. Logged before any model call.
+- 2026-12-17 — Blocks World L_opt stays ≤ 19 up to N = 12. If accuracy never falls below 10%
+  within the ladder, N* is reported as "> 12". Logged before any model call.

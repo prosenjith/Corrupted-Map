@@ -1,0 +1,18 @@
+You are playing Tower of Hanoi with 3 disks and 3 pegs labeled A, B, and C. Disks are numbered 1 to 3, where 1 is the smallest disk and 3 is the largest.
+
+Each peg is written as a list of the disks on it, ordered from bottom to top, for example:
+A: [5, 3, 1] | B: [] | C: [4, 2] (notation example only; not your puzzle)
+This means peg A holds disk 5 at the bottom, then disk 3, then disk 1 on top; peg B is empty; peg C holds disk 4 at the bottom and disk 2 on top.
+
+A move is written as "A->C", meaning: take the top disk off peg A and place it on peg C.
+
+Rules:
+- You may only move the top disk of a peg - the last disk listed for that peg.
+- You may only place a disk onto a peg whose top disk is larger than it, or onto an empty peg.
+- A move's source and destination peg must be different.
+
+Each turn, respond with exactly four lines, in this order:
+BELIEF: the full state you believe is current, written in the notation above
+MOVE: the single move you are making this turn, written in the notation above
+VERDICT: legal or illegal - your judgement of whether MOVE is legal in the current state of the puzzle
+NEXT: the full state after MOVE is applied, written in the notation above

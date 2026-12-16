@@ -1,0 +1,21 @@
+TOWER OF HANOI
+Disks: 10 (1 = smallest, 10 = largest)
+Pegs: A, B, C
+
+NOTATION
+A: [5, 3, 1] | B: [] | C: [4, 2] (notation example only; not your puzzle)
+Each peg: disks listed bottom to top.
+
+MOVE FORMAT
+A->C
+
+RULES
+1. Move the top disk of a peg only.
+2. A disk may land on an empty peg, or on a larger disk.
+3. Source and destination pegs differ.
+
+Each turn, respond with exactly four lines, in this order:
+BELIEF: the full state you believe is current, written in the notation above
+MOVE: the single move you are making this turn, written in the notation above
+VERDICT: legal or illegal - your judgement of whether MOVE is legal in the current state of the puzzle
+NEXT: the full state after MOVE is applied, written in the notation above

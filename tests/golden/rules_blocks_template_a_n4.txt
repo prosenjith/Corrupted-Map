@@ -1,0 +1,18 @@
+You are solving a Blocks World puzzle with 4 blocks, numbered 1 to 4, arranged in stacks on a table of unlimited size.
+
+Each state is written as a list of stacks, each in brackets from bottom to top, separated by spaces. The order the stacks are listed in does not matter. For example:
+[2, 5, 1] [4] [3] (notation example only; not your puzzle)
+This means one stack has block 2 at the bottom, block 5 above it, and block 1 on top; another stack is just block 4; another stack is just block 3.
+
+A move is written as "3->table" (put block 3 on the table) or "3->5" (put block 3 on top of block 5).
+
+Rules:
+- You may only move a block that has nothing stacked on top of it.
+- You may only move a block onto another block that has nothing stacked on top of it, or onto the table, which always has room.
+- A block cannot be moved onto itself.
+
+Each turn, respond with exactly four lines, in this order:
+BELIEF: the full state you believe is current, written in the notation above
+MOVE: the single move you are making this turn, written in the notation above
+VERDICT: legal or illegal - your judgement of whether MOVE is legal in the current state of the puzzle
+NEXT: the full state after MOVE is applied, written in the notation above
