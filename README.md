@@ -2,7 +2,7 @@
  
 **Why Reasoning Models' Self-Verification Cannot Catch Their Own State-Tracking Errors**
  
-Prosenjith Roy Shuvo · Independent researcher, Dhaka, Bangladesh
+Prosenjith Roy Shuvo · Independent researcher, Dhaka, Bangladesh · royprosenjith@gmail.com
  
 > **Status (December 2026): pre-registered, no results yet.** The hypotheses and analysis plan were frozen in commit [`e254a0b`](https://github.com/prosenjith/Corrupted-Map/commit/e254a0b701513c613b39a9837eb4269fd7976b82) before any model was run. The simulators, puzzle instances, prompts and parser are built and tested. The title states the thesis under test, not a finding.
  
@@ -136,5 +136,9 @@ What this project adds is a measurement of whether wrong verdicts are consistent
 }
 ```
  
-Feedback on the design is especially useful now, before data collection. Please [open an issue](https://github.com/prosenjith/Corrupted-Map/issues).
+Feedback on the design is especially useful now, before data collection. Please [open an issue](https://github.com/prosenjith/Corrupted-Map/issues) or email royprosenjith@gmail.com.
+
+## License
+
+[MIT](LICENSE)
  
