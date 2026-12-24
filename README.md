@@ -8,10 +8,12 @@ Catch Their Own State-Tracking Errors*.
 code/
   pre_registration.md    # v2: frozen hypotheses, metrics, tests (do not edit after freezing)
   IMPLEMENTATION_PLAN.md # v2: phased build plan
-  archive/               # superseded v1 plan + pre-registration (history only)
-  simulators/            # ground-truth oracles (Hanoi first)
-  tests/                 # unit tests — simulators must stay green
-  conftest.py            # makes `from simulators import ...` work under pytest
+  archive/                # superseded v1 plan + pre-registration (history only)
+  simulators/             # ground-truth oracles (Hanoi, Blocks World)
+  puzzles/                # instances, rule text, the four-field turn format
+  data/instances/         # generated puzzle instances
+  tests/                  # unit tests — simulators must stay green
+  conftest.py             # makes `from simulators import ...` work under pytest
   requirements.txt
 ```
 
@@ -29,6 +31,7 @@ pytest -q
 All tests must pass before building anything on top of the simulators.
 
 ## Roadmap
-See `IMPLEMENTATION_PLAN.md`. Current phase: **Phase 0 — freeze the pre-registration**, then
-**Phase 1 — simulators** (extend Hanoi to random start/goal; add Blocks World).
-```
+See `IMPLEMENTATION_PLAN.md`. Phases 0–2 are done (pre-registration frozen; Hanoi/Blocks World
+simulators; instances, rule templates, and the turn format). Current phase: **Phase 3 — model
+layer with a scripted mock** (`models/base.py`, `models/deepseek.py`, `models/cache.py`,
+`models/budget.py`, `models/mock.py`).
